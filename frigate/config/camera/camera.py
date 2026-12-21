@@ -300,47 +300,6 @@ class CameraConfig(FrigateBaseModel):
 
             ffmpeg_output_args = scale_detect_args + ffmpeg_output_args + ["pipe:"]
 
-        if "record" in ffmpeg_input.roles and self.record.enabled:
-            record_args = get_ffmpeg_arg_list(
-                parse_preset_output_record(
-                    self.ffmpeg.output_args.record,
-                    self.ffmpeg.apple_compatibility,
-                )
-                or self.ffmpeg.output_args.record
-            )
-
-            ffmpeg_output_args = (
-                record_args
-                + [f"{os.path.join(CACHE_DIR, self.name)}@{CACHE_SEGMENT_FORMAT}.mp4"]
-                + ffmpeg_output_args
-            )
-
-        if (
-            "record_sub" in ffmpeg_input.roles
-            and self.record.enabled
-            and self.record.sub.enabled
-        ):
-            sub_output_args = self.ffmpeg.output_args.effective_record_sub
-            record_args = get_ffmpeg_arg_list(
-                parse_preset_output_record(
-                    sub_output_args,
-                    self.ffmpeg.apple_compatibility,
-                )
-                or sub_output_args
-            )
-
-            ffmpeg_output_args = (
-                record_args
-                + [
-                    f"{os.path.join(CACHE_DIR, self.name)}{SUB_CACHE_TAG}@{CACHE_SEGMENT_FORMAT}.mp4"
-                ]
-                + ffmpeg_output_args
-            )
-
-        # if there aren't any outputs enabled for this input
-        if len(ffmpeg_output_args) == 0:
-            return None
-
         global_args = get_ffmpeg_arg_list(
             ffmpeg_input.global_args or self.ffmpeg.global_args
         )
@@ -373,12 +332,62 @@ class CameraConfig(FrigateBaseModel):
             or parse_preset_input(self.ffmpeg.input_args, self.detect.fps)
             or self.ffmpeg.input_args
         )
+        pre_input_args = (
+            global_args
+            + (hwaccel_args if "detect" in ffmpeg_input.roles else [])
+            + input_args
+        )
+
+        # record presets map streams from input 0; an extra -i ahead of the
+        # camera's makes input 0 something else, so leave stream choice to ffmpeg
+        camera_is_input_zero = "-i" not in pre_input_args
+
+        if "record" in ffmpeg_input.roles and self.record.enabled:
+            record_args = get_ffmpeg_arg_list(
+                parse_preset_output_record(
+                    self.ffmpeg.output_args.record,
+                    self.ffmpeg.apple_compatibility,
+                    map_streams=camera_is_input_zero,
+                )
+                or self.ffmpeg.output_args.record
+            )
+
+            ffmpeg_output_args = (
+                record_args
+                + [f"{os.path.join(CACHE_DIR, self.name)}@{CACHE_SEGMENT_FORMAT}.mp4"]
+                + ffmpeg_output_args
+            )
+
+        if (
+            "record_sub" in ffmpeg_input.roles
+            and self.record.enabled
+            and self.record.sub.enabled
+        ):
+            sub_output_args = self.ffmpeg.output_args.effective_record_sub
+            record_args = get_ffmpeg_arg_list(
+                parse_preset_output_record(
+                    sub_output_args,
+                    self.ffmpeg.apple_compatibility,
+                    map_streams=camera_is_input_zero,
+                )
+                or sub_output_args
+            )
+
+            ffmpeg_output_args = (
+                record_args
+                + [
+                    f"{os.path.join(CACHE_DIR, self.name)}{SUB_CACHE_TAG}@{CACHE_SEGMENT_FORMAT}.mp4"
+                ]
+                + ffmpeg_output_args
+            )
+
+        # if there aren't any outputs enabled for this input
+        if len(ffmpeg_output_args) == 0:
+            return None
 
         cmd = (
             [self.ffmpeg.ffmpeg_path]
-            + global_args
-            + (hwaccel_args if "detect" in ffmpeg_input.roles else [])
-            + input_args
+            + pre_input_args
             + ["-i", escape_special_characters(ffmpeg_input.path)]
             + ffmpeg_output_args
         )
