@@ -300,11 +300,27 @@ class CameraConfig(FrigateBaseModel):
 
             ffmpeg_output_args = scale_detect_args + ffmpeg_output_args + ["pipe:"]
 
+        # record presets map streams from input 0; an extra -i ahead of the
+        # camera's makes input 0 something else, so leave stream choice to ffmpeg
+        pre_input_raw = [
+            ffmpeg_input.global_args or self.ffmpeg.global_args,
+            ffmpeg_input.input_args or self.ffmpeg.input_args,
+            *(
+                [ffmpeg_input.hwaccel_args or self.ffmpeg.hwaccel_args]
+                if "detect" in ffmpeg_input.roles
+                else []
+            ),
+        ]
+        camera_is_input_zero = not any(
+            "-i" in get_ffmpeg_arg_list(args) for args in pre_input_raw if args
+        )
+
         if "record" in ffmpeg_input.roles and self.record.enabled:
             record_args = get_ffmpeg_arg_list(
                 parse_preset_output_record(
                     self.ffmpeg.output_args.record,
                     self.ffmpeg.apple_compatibility,
+                    map_streams=camera_is_input_zero,
                 )
                 or self.ffmpeg.output_args.record
             )
@@ -325,6 +341,7 @@ class CameraConfig(FrigateBaseModel):
                 parse_preset_output_record(
                     sub_output_args,
                     self.ffmpeg.apple_compatibility,
+                    map_streams=camera_is_input_zero,
                 )
                 or sub_output_args
             )

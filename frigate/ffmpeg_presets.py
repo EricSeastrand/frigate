@@ -543,8 +543,22 @@ PRESETS_RECORD_OUTPUT = {
 }
 
 
-def parse_preset_output_record(arg: Any, force_record_hvc1: bool) -> list[str] | None:
-    """Return the correct preset if in preset format otherwise return None."""
+def parse_preset_output_record(
+    arg: Any, force_record_hvc1: bool, map_streams: bool = True
+) -> list[str] | None:
+    """Return the correct preset if in preset format otherwise return None.
+
+    Record presets select the camera's streams explicitly: -map 0:V:0 (the
+    first video stream that is not a cover picture), plus -map 0:a:0? unless
+    the preset drops audio. Without -map, ffmpeg picks streams from what it
+    found while probing: a camera whose video arrives after the probe window
+    gets a recorder that writes audio-only segments, which Frigate discards,
+    until the process restarts. With the map, ffmpeg exits instead and Frigate
+    restarts it. On a stream with several video or audio tracks the map takes
+    the first of each, where ffmpeg alone takes the largest video and the
+    audio with the most channels. map_streams=False skips the maps for when
+    the camera is not input 0 (the input args add their own -i).
+    """
     if not isinstance(arg, str):
         return None
 
@@ -552,6 +566,12 @@ def parse_preset_output_record(arg: Any, force_record_hvc1: bool) -> list[str] |
 
     if not preset:
         return None
+
+    if map_streams:
+        stream_maps = ["-map", "0:V:0"]
+        if "-an" not in preset:
+            stream_maps += ["-map", "0:a:0?"]
+        preset = stream_maps + preset
 
     if force_record_hvc1:
         # Apple only supports HEVC if it is hvc1 (vs. hev1)
